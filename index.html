@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DAMZU Sync: pedidos do Mercado Livre no quadro da produção</title>
+<meta name="description" content="Integração interna da DAMZU que lê pedidos do Mercado Livre, pede a logo ao comprador e organiza cada venda em um quadro do Trello.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5/latin-400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5/latin-600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/barlow-semi-condensed@5/latin-600.css">
+<style>
+  :root {
+    --ceu: #dce9ea;
+    --lona: #ffffff;
+    --tinta: #13293d;
+    --tinta-suave: #43596a;
+    --verde: #1d7f55;
+    --verde-claro: #b4dac6;
+    --costura: #7c98a0;
+    --titulo: "Barlow Semi Condensed", "Arial Narrow", Arial, sans-serif;
+    --texto: "Barlow", "Segoe UI", Arial, sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ceu);
+    color: var(--tinta);
+    font: 400 1.125rem/1.55 var(--texto);
+  }
+
+  h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+  h1, h2, h3 { font-family: var(--titulo); font-weight: 600; text-wrap: balance; }
+  a { color: inherit; text-underline-offset: .2em; }
+
+  :focus-visible { outline: 3px solid var(--verde); outline-offset: 3px; }
+
+  .faixa { max-width: 72rem; margin-inline: auto; padding-inline: clamp(1.25rem, 4vw, 2.5rem); }
+
+  /* Topo */
+  .topo {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 2rem;
+    padding-block: 1.5rem;
+  }
+  .topo strong { font: 600 1.375rem/1.3 var(--titulo); }
+  .topo span { color: var(--tinta-suave); }
+
+  /* Abertura */
+  .abertura {
+    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: center; gap: 2rem clamp(1.5rem, 5vw, 4rem);
+    padding-block: 1rem 2.5rem;
+  }
+  h1 { font-size: clamp(2.25rem, 5vw, 3.75rem); line-height: 1.06; }
+  .abertura p { margin-top: 1.5rem; max-width: 34rem; font-size: 1.25rem; }
+
+  /* Guarda-sol visto de cima */
+  .guarda-sol { display: block; width: 100%; max-width: 27rem; margin-inline: auto; overflow: visible; }
+  .giro { transition: transform .9s cubic-bezier(.2, .7, .2, 1); }
+  .gomo {
+    fill: var(--lona); stroke: var(--costura); stroke-width: 2; stroke-linejoin: round;
+    stroke-dasharray: 7 6; transition: fill .5s, stroke .5s;
+  }
+  .vaga { fill: none; stroke: var(--costura); stroke-width: 2; stroke-dasharray: 4 5; transition: opacity .3s; }
+  .marca { opacity: 0; transition: opacity .5s; }
+  .ponteira { fill: var(--tinta); }
+
+  .pronto .marca { opacity: 1; }
+  .pronto .gomo { stroke: var(--tinta); stroke-dasharray: none; }
+  .pronto .gomo.cor { fill: var(--verde); }
+
+  [data-etapa="1"] .marca.primeira { opacity: 1; }
+  [data-etapa="1"] .vaga.primeira { opacity: 0; }
+  :is([data-etapa="2"], [data-etapa="3"], [data-etapa="4"], [data-etapa="5"]) .marca { opacity: 1; }
+  :is([data-etapa="2"], [data-etapa="3"], [data-etapa="4"], [data-etapa="5"]) .vaga { opacity: 0; }
+  :is([data-etapa="2"], [data-etapa="3"]) .giro .gomo.cor { fill: var(--verde-claro); }
+  :is([data-etapa="4"], [data-etapa="5"]) .gomo { stroke: var(--tinta); stroke-dasharray: none; }
+  :is([data-etapa="4"], [data-etapa="5"]) .gomo.cor { fill: var(--verde); }
+  [data-etapa="5"] .giro { transform: rotate(120deg); }
+
+  /* Demonstração */
+  .demo { background: var(--lona); padding-block: clamp(2rem, 5vw, 3.25rem); }
+  .demo h2, .detalhes h2 { font-size: clamp(1.6rem, 3vw, 2.125rem); line-height: 1.15; }
+  .aviso { margin-top: .5rem; color: var(--tinta-suave); }
+
+  .etapas {
+    list-style: none; padding: 0; margin-top: 1.75rem;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .5rem;
+  }
+  .etapas button {
+    width: 100%; height: 100%; min-height: 4.25rem; padding: .625rem .75rem;
+    display: flex; align-items: flex-start; text-align: left;
+    font: 600 1.0625rem/1.2 var(--titulo); color: var(--tinta);
+    background: var(--ceu); border: 0; border-top: 5px solid var(--costura);
+    border-radius: 0 0 6px 6px; cursor: pointer;
+  }
+  .etapas button:hover { background: #cbdddf; }
+  .etapas button.feita { border-top-color: var(--verde); }
+  .etapas button[aria-current="step"] {
+    background: var(--tinta); color: var(--lona); border-top-color: var(--verde);
+  }
+
+  .painel {
+    display: grid; grid-template-columns: minmax(0, 1fr) 15rem minmax(0, 1.2fr);
+    gap: 2rem clamp(1.5rem, 3vw, 2.5rem); margin-top: 2rem; align-items: start;
+  }
+  .explica { min-height: 16rem; display: flex; flex-direction: column; align-items: flex-start; }
+  .explica h3 { font-size: 1.5rem; line-height: 1.2; }
+  .explica p { margin-top: .625rem; max-width: 30rem; }
+  .explica .quem { color: var(--tinta-suave); }
+  .botoes { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: auto; padding-top: 1.5rem; }
+  .botoes button {
+    font: 600 1.0625rem/1 var(--texto); padding: .875rem 1.25rem; border-radius: 6px; cursor: pointer;
+    border: 2px solid var(--tinta); background: transparent; color: var(--tinta);
+  }
+  .botoes .principal { background: var(--tinta); color: var(--lona); }
+  .botoes button:disabled { opacity: .4; cursor: default; }
+
+  .cartao { border: 2px solid var(--tinta); border-radius: 10px; padding: 1.25rem 1.5rem 1.5rem; }
+  .cartao h3 { font-size: 1.375rem; line-height: 1.25; }
+  .junto { white-space: nowrap; }
+  .cartao dl { margin-top: .875rem; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .5rem .75rem; }
+  .cartao dt { color: var(--tinta-suave); }
+  .cartao dd { font-weight: 600; overflow-wrap: anywhere; }
+
+  /* Detalhes */
+  .detalhes {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.5rem clamp(1.5rem, 5vw, 4rem); padding-block: clamp(2.5rem, 6vw, 4rem);
+  }
+  .detalhes ul { padding-left: 1.2rem; margin-top: 1rem; display: grid; gap: .75rem; max-width: 32rem; }
+  .detalhes li::marker { color: var(--verde); }
+
+  .rodape { padding-bottom: 2.5rem; }
+  .rodape p:first-child { border-top: 2px solid var(--costura); padding-top: 1.5rem; margin-bottom: .375rem; }
+  .rodape p:last-child { color: var(--tinta-suave); }
+
+  @media (max-width: 64rem) {
+    .painel { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+    .painel .guarda-sol { max-width: 15rem; }
+    .painel .cartao { grid-column: 1 / -1; }
+  }
+  @media (max-width: 56rem) {
+    .etapas { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 44rem) {
+    .abertura, .painel, .detalhes { grid-template-columns: minmax(0, 1fr); }
+    .pronto { display: none; }
+    .painel .guarda-sol { max-width: 13rem; order: -1; }
+    .etapas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .explica { min-height: 0; }
+    .cartao dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .cartao dd + dt { margin-top: .625rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body data-etapa="0">
+
+<header class="faixa topo">
+  <strong>DAMZU Sync</strong>
+  <span>Uso interno, em desenvolvimento</span>
+</header>
+
+<main>
+  <section class="faixa abertura">
+    <div>
+      <h1>Cada venda do Mercado Livre vira um cartão no quadro da produção</h1>
+      <p>O DAMZU Sync é a integração interna da DAMZU, loja de brindes personalizados. Ele lê os pedidos da loja, pede a logo ao comprador, guarda o arquivo que ele enviou e mostra à equipe em que etapa está cada venda.</p>
+    </div>
+
+    <svg class="guarda-sol pronto" viewBox="-190 -190 380 380" aria-hidden="true">
+      <defs>
+        <path id="gomo" d="M0 0 L-44.5 -166.1 Q0 -190 44.5 -166.1 Z"/>
+        <g id="marca">
+          <circle cy="-128" r="21" fill="#13293d"/>
+          <path d="M-13 -132 q6.5 -7 13 0 t13 0 M-13 -122 q6.5 -7 13 0 t13 0" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/>
+        </g>
+      </defs>
+      <g>
+        <use href="#gomo" class="gomo"/>
+        <use href="#gomo" class="gomo cor" transform="rotate(30)"/>
+        <use href="#gomo" class="gomo" transform="rotate(60)"/>
+        <use href="#gomo" class="gomo cor" transform="rotate(90)"/>
+        <use href="#gomo" class="gomo" transform="rotate(120)"/>
+        <use href="#gomo" class="gomo cor" transform="rotate(150)"/>
+        <use href="#gomo" class="gomo" transform="rotate(180)"/>
+        <use href="#gomo" class="gomo cor" transform="rotate(210)"/>
+        <use href="#gomo" class="gomo" transform="rotate(240)"/>
+        <use href="#gomo" class="gomo cor" transform="rotate(270)"/>
+        <use href="#gomo" class="gomo" transform="rotate(300)"/>
+        <use href="#gomo" class="gomo cor" transform="rotate(330)"/>
+        <use href="#marca" class="marca primeira"/>
+        <use href="#marca" class="marca" transform="rotate(120)"/>
+        <use href="#marca" class="marca" transform="rotate(240)"/>
+        <circle class="ponteira" r="8"/>
+      </g>
+    </svg>
+  </section>
+
+  <section class="demo" aria-labelledby="titulo-demo">
+    <div class="faixa">
+      <h2 id="titulo-demo">Acompanhe um pedido do começo ao fim</h2>
+      <p class="aviso">Demonstração com dados fictícios. Escolha uma etapa ou avance uma por vez.</p>
+
+      <ol class="etapas" id="etapas">
+        <li><button type="button" aria-current="step">Sem logo</button></li>
+        <li><button type="button">Logo recebida, fazer mockup</button></li>
+        <li><button type="button">Mockup enviado</button></li>
+        <li><button type="button">Cliente respondeu, conferir</button></li>
+        <li><button type="button">Em produção</button></li>
+        <li><button type="button">Enviado</button></li>
+      </ol>
+
+      <div class="painel">
+        <div class="explica">
+          <div aria-live="polite">
+            <h3 id="etapa-titulo">A venda entrou sem a arte</h3>
+            <p id="etapa-texto">O pedido vira um cartão com o número da venda. Como a logo ainda não chegou, o app envia uma mensagem ao comprador pedindo o arquivo.</p>
+          </div>
+          <div class="botoes">
+            <button type="button" class="principal" id="avancar">Avançar etapa</button>
+            <button type="button" id="voltar" disabled>Voltar</button>
+          </div>
+        </div>
+
+        <svg class="guarda-sol" viewBox="-190 -190 380 380" role="img" aria-label="Guarda-sol visto de cima, que ganha a logo e as cores conforme o pedido avança">
+          <g class="giro">
+            <use href="#gomo" class="gomo"/>
+            <use href="#gomo" class="gomo cor" transform="rotate(30)"/>
+            <use href="#gomo" class="gomo" transform="rotate(60)"/>
+            <use href="#gomo" class="gomo cor" transform="rotate(90)"/>
+            <use href="#gomo" class="gomo" transform="rotate(120)"/>
+            <use href="#gomo" class="gomo cor" transform="rotate(150)"/>
+            <use href="#gomo" class="gomo" transform="rotate(180)"/>
+            <use href="#gomo" class="gomo cor" transform="rotate(210)"/>
+            <use href="#gomo" class="gomo" transform="rotate(240)"/>
+            <use href="#gomo" class="gomo cor" transform="rotate(270)"/>
+            <use href="#gomo" class="gomo" transform="rotate(300)"/>
+            <use href="#gomo" class="gomo cor" transform="rotate(330)"/>
+            <circle class="vaga primeira" cy="-128" r="21"/>
+            <circle class="vaga" cy="-128" r="21" transform="rotate(120)"/>
+            <circle class="vaga" cy="-128" r="21" transform="rotate(240)"/>
+            <use href="#marca" class="marca primeira"/>
+            <use href="#marca" class="marca" transform="rotate(120)"/>
+            <use href="#marca" class="marca" transform="rotate(240)"/>
+            <circle class="ponteira" r="8"/>
+          </g>
+        </svg>
+
+        <article class="cartao" aria-label="Cartão de exemplo">
+          <h3>Venda 1042: <span class="junto">guarda-sol</span> personalizado</h3>
+          <dl>
+            <dt>Comprador</dt><dd>Quiosque Maré (fictício)</dd>
+            <dt>Quantidade</dt><dd>10 unidades</dd>
+            <dt>Lista</dt><dd id="c-lista">Sem logo</dd>
+            <dt>Anexos</dt><dd id="c-anexos">Nenhum</dd>
+            <dt>Mensagem</dt><dd id="c-mensagem">Loja: “Pode nos enviar a sua logo?”</dd>
+          </dl>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="faixa detalhes">
+    <div>
+      <h2>O que ele acessa</h2>
+      <ul>
+        <li>Pedidos da loja: número da venda, produto e situação.</li>
+        <li>Mensagens do pedido, para pedir a logo ao comprador e saber quando ele respondeu.</li>
+        <li>Arquivos enviados na conversa, como a logo, que são anexados ao cartão no Trello.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>O que ele não faz</h2>
+      <ul>
+        <li>Não aprova arte sozinho. Uma pessoa da equipe lê a resposta e decide.</li>
+        <li>Não altera anúncios, preços nem estoque.</li>
+        <li>Não é oferecido a outras lojas. Só a equipe da DAMZU usa.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer class="faixa rodape">
+  <p>Desenvolvido por Felipe Dylan. Contato pelo <a href="https://github.com/FelipeDylanMar">GitHub</a>.</p>
+  <p>O DAMZU Sync não é um produto do Mercado Livre nem do Trello.</p>
+</footer>
+
+<script>
+  const ETAPAS = [
+    { titulo: "A venda entrou sem a arte",
+      texto: "O pedido vira um cartão com o número da venda. Como a logo ainda não chegou, o app envia uma mensagem ao comprador pedindo o arquivo.",
+      anexos: "Nenhum", mensagem: "Loja: “Pode nos enviar a sua logo?”" },
+    { titulo: "A logo chegou",
+      texto: "O comprador enviou a logo na conversa do pedido. O arquivo é anexado ao cartão e a equipe já pode montar o mockup.",
+      anexos: "logo-mare.png", mensagem: "Comprador: “Segue a nossa logo.”" },
+    { titulo: "O mockup foi para o comprador",
+      texto: "A equipe montou a prévia do guarda-sol e enviou para aprovação. A imagem fica guardada no cartão, junto da logo.",
+      anexos: "logo-mare.png, mockup.png", mensagem: "Loja: “Veja como vai ficar.”" },
+    { titulo: "Uma pessoa confere a resposta",
+      texto: "O comprador respondeu e o cartão mudou de lista. Alguém da equipe lê a mensagem e decide se a arte está aprovada.",
+      anexos: "logo-mare.png, mockup.png", mensagem: "Comprador: “Ficou ótimo, pode fazer.”" },
+    { titulo: "O brinde está sendo feito",
+      texto: "Com a arte aprovada, a produção abre o cartão e encontra a logo, o mockup e a quantidade no mesmo lugar.",
+      anexos: "logo-mare.png, mockup.png", mensagem: "Comprador: “Ficou ótimo, pode fazer.”" },
+    { titulo: "Pedido enviado",
+      texto: "O guarda-sol saiu para entrega. O cartão fica no quadro como histórico da venda.",
+      anexos: "logo-mare.png, mockup.png", mensagem: "Comprador: “Ficou ótimo, pode fazer.”" }
+  ];
+
+  const botoes = [...document.querySelectorAll("#etapas button")];
+  const el = id => document.getElementById(id);
+  let atual = 0;
+
+  function mostrar(n) {
+    atual = n;
+    const e = ETAPAS[n];
+    document.body.dataset.etapa = n;
+    botoes.forEach((b, i) => {
+      b.classList.toggle("feita", i < n);
+      if (i === n) b.setAttribute("aria-current", "step");
+      else b.removeAttribute("aria-current");
+    });
+    el("etapa-titulo").textContent = e.titulo;
+    el("etapa-texto").textContent = e.texto;
+    el("c-lista").textContent = botoes[n].textContent;
+    el("c-anexos").textContent = e.anexos;
+    el("c-mensagem").textContent = e.mensagem;
+    el("voltar").disabled = n === 0;
+    el("avancar").textContent = n === ETAPAS.length - 1 ? "Recomeçar" : "Avançar etapa";
+  }
+
+  botoes.forEach((b, i) => b.addEventListener("click", () => mostrar(i)));
+  el("avancar").addEventListener("click", () => mostrar((atual + 1) % ETAPAS.length));
+  el("voltar").addEventListener("click", () => mostrar(Math.max(0, atual - 1)));
+</script>
+</body>
+</html>
